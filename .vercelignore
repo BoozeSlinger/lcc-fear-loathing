@@ -1,0 +1,9 @@
+# source art masters — not needed at deploy time, keep uploads fast
+build_assets/
+parallax_hero/
+
+# docs / briefs — not needed for the build
+KICKOFF_PROMPT.md
+SETUP.md
+BUILD_PROMPT_suitcase_lizardlounge.md
+parallax-layer-cutter.skill
