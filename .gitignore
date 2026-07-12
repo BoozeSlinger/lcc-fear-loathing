@@ -1,0 +1,15 @@
+# deps / build
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# misc
+.DS_Store
+.env*
+.vercel
+
+# source art (4K masters stay local)
+build_assets/
+parallax_hero/
