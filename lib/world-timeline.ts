@@ -89,10 +89,8 @@ type BuildOpts = {
    */
   pose?: number | null;
   onUpdate: (p: number, act: ActName) => void;
-  /** draws hero drive frame N onto #hero-canvas (owned by World) */
-  drawHero?: (frame: number) => void;
-  /** number of frames in the drive sequence */
-  driveFrames?: number;
+  /** drives the ACT 1 Three.js parallax layers (owned by World), progress 0..1 */
+  updateHeroParallax?: (progress: number) => void;
 };
 
 export function buildWorldTimeline({
@@ -100,8 +98,7 @@ export function buildWorldTimeline({
   isMobile,
   pose = null,
   onUpdate,
-  drawHero,
-  driveFrames = 0,
+  updateHeroParallax,
 }: BuildOpts) {
   const q = gsap.utils.selector(stage);
 
@@ -110,8 +107,8 @@ export function buildWorldTimeline({
      state here, so a fresh load (or a hard scroll jump) always renders
      correctly without fromTo flashes. */
 
-  // hero drive: first frame (World draws it on canvas resize/preload too)
-  drawHero?.(0);
+  // hero drive: initial pose (World also renders it once textures decode)
+  updateHeroParallax?.(0);
   gsap.set(q("#dim"), { opacity: 0 });
   gsap.set(q("#blackout"), { opacity: 0 });
   gsap.set(q("#titlecard"), { autoAlpha: 0 });
@@ -205,27 +202,25 @@ export function buildWorldTimeline({
       : { defaults: { ease: "none" }, paused: true }
   );
 
-  /* ---- ACT 1: DRIVE (0-22). Scroll-scrubbed canvas frame sequence.
-         Frame index is tweened here (no component-owned ScrollTrigger — the
-         one-timeline rule) and drawn by World via drawHero. Scrubbing back
-         rewinds the drive. Frames have no seek/decode jank and no duration
-         coupling — index maps straight to progress. */
-  if (drawHero && driveFrames > 1) {
-    const fIdx = { f: 0 };
-    const last = driveFrames - 1;
-    // Drive: scrub through ~85% of the frames during the main drive
-    tl.to(fIdx, {
-      f: Math.round(last * 0.85),
+  /* ---- ACT 1: DRIVE (0-22). Three.js parallax layers (lib/hero-parallax.ts).
+         Progress is tweened here (no component-owned ScrollTrigger — the
+         one-timeline rule) and rendered by World via updateHeroParallax.
+         Scrubbing back reverses the parallax exactly. */
+  if (updateHeroParallax) {
+    const p = { v: 0 };
+    // Drive: most of the parallax travel happens during the main drive
+    tl.to(p, {
+      v: 0.85,
       duration: 22,
       ease: "power1.in",
-      onUpdate() { drawHero(Math.round(fIdx.f)); },
+      onUpdate() { updateHeroParallax(p.v); },
     }, 0)
-    // Continue the last frames while the sign plays (so it never freezes)
-    .to(fIdx, {
-      f: last,
+    // Continue drifting while the sign plays (so it never freezes)
+    .to(p, {
+      v: 1,
       duration: 18,
       ease: "none",
-      onUpdate() { drawHero(Math.round(fIdx.f)); },
+      onUpdate() { updateHeroParallax(p.v); },
     }, 22);
   }
   // headline / cue out

@@ -13,6 +13,7 @@ import {
   getSnapPoints,
   type ActName,
 } from "@/lib/world-timeline";
+import { createHeroParallax, type HeroParallax } from "@/lib/hero-parallax";
 import HeroScene from "@/components/scenes/HeroScene";
 import SuitcaseScene from "@/components/scenes/SuitcaseScene";
 import LoungeScene from "@/components/scenes/LoungeScene";
@@ -47,63 +48,19 @@ export default function World() {
       history.scrollRestoration = "manual";
       window.scrollTo(0, 0);
 
-      /* --------------------------------------------- hero drive frames
-         Preload the drive sequence and draw it cover-fit onto #hero-canvas.
-         The frame index is driven by the master timeline (world-timeline
-         ACT 1), so there's no component-owned ScrollTrigger to fight the
-         Lenis magnet. No load gate: the preloader wipe covers the fetch and
-         drawHeroFrame no-ops on any frame not yet decoded. */
-      const DRIVE_FRAMES = 151;
-      const HERO_W = 864;
-      const HERO_H = 496; // native frame size, for cover-fit source rect
+      /* --------------------------------------------- hero drive parallax
+         Five Three.js layers (lib/hero-parallax.ts) on #hero-canvas. Progress
+         is driven by the master timeline (world-timeline ACT 1), so there's
+         no component-owned ScrollTrigger to fight the Lenis magnet. No load
+         gate: the preloader wipe covers the texture fetch. */
       const heroCanvas = stage.querySelector<HTMLCanvasElement>("#hero-canvas");
-      const heroCtx = heroCanvas?.getContext("2d") ?? null;
-      let heroFrame = 0;
-      const heroImgs: HTMLImageElement[] = [];
-      const drawHeroFrame = (index: number) => {
-        heroFrame = index;
-        if (!heroCanvas || !heroCtx) return;
-        const img = heroImgs[index];
-        const cw = heroCanvas.width;
-        const ch = heroCanvas.height;
-        if (!img || !img.complete || !img.naturalWidth || !cw || !ch) return;
-        const canvasRatio = cw / ch;
-        const imgRatio = HERO_W / HERO_H;
-        let sx = 0;
-        let sy = 0;
-        let sw = HERO_W;
-        let sh = HERO_H;
-        if (imgRatio > canvasRatio) {
-          sw = HERO_H * canvasRatio;
-          sx = (HERO_W - sw) / 2;
-        } else {
-          sh = HERO_W / canvasRatio;
-          sy = (HERO_H - sh) / 2;
-        }
-        heroCtx.clearRect(0, 0, cw, ch);
-        heroCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
-      };
-      // onload before src so cached frames still trigger; each frame redraws
-      // itself if it's the one currently wanted — covers initial paint, a
-      // ?pose= frame that lands late, and frames streaming in during scroll
-      for (let i = 0; i < DRIVE_FRAMES; i++) {
-        const img = new Image();
-        img.onload = () => {
-          if (i === heroFrame) drawHeroFrame(heroFrame);
-        };
-        img.src = `/hero-unzipped/ezgif-frame-${String(i + 1).padStart(3, "0")}.jpg`;
-        heroImgs[i] = img;
+      let heroParallax: HeroParallax | null = null;
+      const sizeHeroCanvas = () => heroParallax?.resize();
+      if (heroCanvas) {
+        heroParallax = createHeroParallax(heroCanvas);
+        sizeHeroCanvas();
+        window.addEventListener("resize", sizeHeroCanvas);
       }
-      const sizeHeroCanvas = () => {
-        if (!heroCanvas) return;
-        // back the canvas at device resolution so it stays retina-sharp
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        heroCanvas.width = Math.round(heroCanvas.clientWidth * dpr);
-        heroCanvas.height = Math.round(heroCanvas.clientHeight * dpr);
-        drawHeroFrame(heroFrame);
-      };
-      sizeHeroCanvas();
-      window.addEventListener("resize", sizeHeroCanvas);
       let heroSplit: SplitText | null = null;
 
       /* ------------------------------------------------ lenis smooth scroll */
@@ -152,8 +109,7 @@ export default function World() {
         isMobile,
         pose,
         onUpdate: broadcast,
-        drawHero: drawHeroFrame,
-        driveFrames: DRIVE_FRAMES,
+        updateHeroParallax: (p) => heroParallax?.update(p),
       });
       const st = build.scrollTrigger;
       // pose mode broadcasts once during build, before chrome's passive
@@ -377,6 +333,7 @@ export default function World() {
         if (raf) gsap.ticker.remove(raf);
         heroSplit?.revert();
         lenis?.destroy();
+        heroParallax?.dispose();
         build.kill();
         delete document.body.dataset.act;
       };

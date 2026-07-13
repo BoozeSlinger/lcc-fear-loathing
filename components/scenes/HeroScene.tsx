@@ -1,16 +1,17 @@
 import { COPY } from "@/content/site";
 
 /**
- * Acts 1-3: the desert drive (scroll-scrubbed frame sequence), the settle,
- * the sign. Pure markup; every move lives in lib/world-timeline.ts. The
- * canvas is preloaded and drawn by World; the master timeline drives its
- * frame index (no component-owned ScrollTrigger — one-timeline rule).
+ * Acts 1-3: the desert drive (Three.js parallax layers), the settle, the
+ * sign. Pure markup; every move lives in lib/world-timeline.ts. The WebGL
+ * canvas is owned and rendered by World (lib/hero-parallax.ts); the master
+ * timeline drives its progress (no component-owned ScrollTrigger —
+ * one-timeline rule).
  */
 export default function HeroScene() {
   return (
     <div id="scene-hero" className="scene z-0">
       <div id="hero-zoom" className="absolute inset-0">
-        {/* scroll-scrubbed desert drive frames — replaces parallax layers */}
+        {/* 5-layer desert parallax, rendered via WebGL */}
         <canvas id="hero-canvas" className="hero-canvas" aria-hidden="true" />
       </div>
 
