@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Flip } from "gsap/Flip";
+import { SplitText } from "gsap/SplitText";
 import { useGSAP } from "@gsap/react";
 import Lenis from "lenis";
 import {
@@ -20,7 +21,7 @@ import Nav from "@/components/chrome/Nav";
 import Progress from "@/components/chrome/Progress";
 import Cursor from "@/components/chrome/Cursor";
 
-gsap.registerPlugin(ScrollTrigger, Flip, useGSAP);
+gsap.registerPlugin(ScrollTrigger, Flip, SplitText, useGSAP);
 
 export default function World() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -46,6 +47,65 @@ export default function World() {
       history.scrollRestoration = "manual";
       window.scrollTo(0, 0);
 
+      /* --------------------------------------------- hero drive frames
+         Preload the drive sequence and draw it cover-fit onto #hero-canvas.
+         The frame index is driven by the master timeline (world-timeline
+         ACT 1), so there's no component-owned ScrollTrigger to fight the
+         Lenis magnet. No load gate: the preloader wipe covers the fetch and
+         drawHeroFrame no-ops on any frame not yet decoded. */
+      const DRIVE_FRAMES = 151;
+      const HERO_W = 864;
+      const HERO_H = 496; // native frame size, for cover-fit source rect
+      const heroCanvas = stage.querySelector<HTMLCanvasElement>("#hero-canvas");
+      const heroCtx = heroCanvas?.getContext("2d") ?? null;
+      let heroFrame = 0;
+      const heroImgs: HTMLImageElement[] = [];
+      const drawHeroFrame = (index: number) => {
+        heroFrame = index;
+        if (!heroCanvas || !heroCtx) return;
+        const img = heroImgs[index];
+        const cw = heroCanvas.width;
+        const ch = heroCanvas.height;
+        if (!img || !img.complete || !img.naturalWidth || !cw || !ch) return;
+        const canvasRatio = cw / ch;
+        const imgRatio = HERO_W / HERO_H;
+        let sx = 0;
+        let sy = 0;
+        let sw = HERO_W;
+        let sh = HERO_H;
+        if (imgRatio > canvasRatio) {
+          sw = HERO_H * canvasRatio;
+          sx = (HERO_W - sw) / 2;
+        } else {
+          sh = HERO_W / canvasRatio;
+          sy = (HERO_H - sh) / 2;
+        }
+        heroCtx.clearRect(0, 0, cw, ch);
+        heroCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+      };
+      // onload before src so cached frames still trigger; each frame redraws
+      // itself if it's the one currently wanted — covers initial paint, a
+      // ?pose= frame that lands late, and frames streaming in during scroll
+      for (let i = 0; i < DRIVE_FRAMES; i++) {
+        const img = new Image();
+        img.onload = () => {
+          if (i === heroFrame) drawHeroFrame(heroFrame);
+        };
+        img.src = `/hero-unzipped/ezgif-frame-${String(i + 1).padStart(3, "0")}.jpg`;
+        heroImgs[i] = img;
+      }
+      const sizeHeroCanvas = () => {
+        if (!heroCanvas) return;
+        // back the canvas at device resolution so it stays retina-sharp
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        heroCanvas.width = Math.round(heroCanvas.clientWidth * dpr);
+        heroCanvas.height = Math.round(heroCanvas.clientHeight * dpr);
+        drawHeroFrame(heroFrame);
+      };
+      sizeHeroCanvas();
+      window.addEventListener("resize", sizeHeroCanvas);
+      let heroSplit: SplitText | null = null;
+
       /* ------------------------------------------------ lenis smooth scroll */
       let lenis: Lenis | null = null;
       let raf: ((t: number) => void) | null = null;
@@ -58,9 +118,17 @@ export default function World() {
           duration: 0.5,
           ease: "power2",
         });
+        // and makes the hero lurch with the throttle (gain is tunable —
+        // higher = more shudder; only visibly reads during the drive)
+        const heroThrottle = gsap.quickTo("#hero-zoom", "y", {
+          duration: 0.3,
+          ease: "power2",
+        });
         l.on("scroll", () => {
           ScrollTrigger.update();
-          cardSkew(gsap.utils.clamp(-1.6, 1.6, (l.velocity || 0) * 0.02));
+          const v = l.velocity || 0;
+          cardSkew(gsap.utils.clamp(-1.6, 1.6, v * 0.02));
+          heroThrottle(gsap.utils.clamp(-7, 7, v * 0.08));
         });
         raf = (t: number) => l.raf(t * 1000);
         gsap.ticker.add(raf);
@@ -84,6 +152,8 @@ export default function World() {
         isMobile,
         pose,
         onUpdate: broadcast,
+        drawHero: drawHeroFrame,
+        driveFrames: DRIVE_FRAMES,
       });
       const st = build.scrollTrigger;
       // pose mode broadcasts once during build, before chrome's passive
@@ -194,13 +264,6 @@ export default function World() {
       }
 
       /* ------------------------------------------------ idle motion, act-gated */
-      const carIdle = gsap.to("#car-inner", {
-        yPercent: 0.7,
-        duration: 2.4,
-        ease: "sine.inOut",
-        yoyo: true,
-        repeat: -1,
-      });
       const floats = gsap.timeline({ repeat: -1, yoyo: true, paused: true });
       stage.querySelectorAll<HTMLElement>(".obj-inner").forEach((el, i) => {
         floats.to(
@@ -256,10 +319,8 @@ export default function World() {
         .to({}, { duration: () => gsap.utils.random(0.9, 3.2) });
 
       const gate = (act: ActName) => {
-        const heroOn = act === "drive" || act === "sign";
         const caseOn = act === "case" || act === "warp";
         const loungeOn = act === "lounge" || act === "works" || act === "outro";
-        carIdle.paused(!heroOn);
         floats.paused(!caseOn);
         vial.paused(!caseOn);
         riffle.paused(!caseOn);
@@ -282,11 +343,21 @@ export default function World() {
       }
       const onReveal = () => {
         lenis?.start();
+        // split the hero lines into words for a staggered editorial rise;
+        // set the container visible and the words hidden in one sync block
+        // (no paint between) so nothing flashes before the timeline plays
+        heroSplit = new SplitText(".hl-line", { type: "words" });
+        gsap.set(".hl-line", { autoAlpha: 1, y: 0 });
+        gsap.set(heroSplit.words, { yPercent: 120, autoAlpha: 0 });
         gsap
           .timeline({ defaults: { ease: "power3.out" } })
           .to("#hero-zoom", { scale: 1, duration: 1.7, ease: "power2.out" }, 0)
           .to("header", { y: 0, autoAlpha: 1, duration: 0.8 }, 0.25)
-          .to(".hl-line", { y: 0, autoAlpha: 1, duration: 0.9, stagger: 0.14 }, 0.4)
+          .to(
+            heroSplit.words,
+            { yPercent: 0, autoAlpha: 1, duration: 0.9, stagger: 0.05 },
+            0.4
+          )
           .to("#road-progress", { autoAlpha: 1, duration: 0.8 }, 0.9)
           .to("#cue", { autoAlpha: 0.75, duration: 0.8 }, 1.2);
       };
@@ -300,9 +371,11 @@ export default function World() {
         window.removeEventListener("lcc:reveal", onReveal);
         removePointer?.();
         lenis?.off("scroll", onLenisScroll);
+        window.removeEventListener("resize", sizeHeroCanvas);
         if (snapT) clearTimeout(snapT);
         if (poseEcho) clearTimeout(poseEcho);
         if (raf) gsap.ticker.remove(raf);
+        heroSplit?.revert();
         lenis?.destroy();
         build.kill();
         delete document.body.dataset.act;

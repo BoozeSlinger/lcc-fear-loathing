@@ -1,34 +1,17 @@
 import { COPY } from "@/content/site";
 
 /**
- * Acts 1-3: the desert drive, the settle, the sign.
- * Pure markup; every move lives in lib/world-timeline.ts.
+ * Acts 1-3: the desert drive (scroll-scrubbed frame sequence), the settle,
+ * the sign. Pure markup; every move lives in lib/world-timeline.ts. The
+ * canvas is preloaded and drawn by World; the master timeline drives its
+ * frame index (no component-owned ScrollTrigger — one-timeline rule).
  */
 export default function HeroScene() {
   return (
     <div id="scene-hero" className="scene z-0">
       <div id="hero-zoom" className="absolute inset-0">
-        <div className="plane" id="hero-sky" data-depth="6">
-          <img src="/scenes/hero/sky.webp" alt="" fetchPriority="high" />
-        </div>
-        <div className="plane" id="hero-mountains" data-depth="12">
-          <img src="/scenes/hero/mountains.webp" alt="" fetchPriority="high" />
-        </div>
-        <div className="plane" id="hero-mid" data-depth="20">
-          <img src="/scenes/hero/mid.webp" alt="" fetchPriority="high" />
-        </div>
-        <div className="plane" id="hero-car" data-depth="14">
-          <div id="car-inner" className="absolute inset-0">
-            <img
-              src="/scenes/hero/car.webp"
-              alt="A red convertible tearing down a desert highway"
-              fetchPriority="high"
-            />
-          </div>
-        </div>
-        <div className="plane" id="hero-fg" data-depth="30">
-          <img src="/scenes/hero/foreground.webp" alt="" fetchPriority="high" />
-        </div>
+        {/* scroll-scrubbed desert drive frames — replaces parallax layers */}
+        <canvas id="hero-canvas" className="hero-canvas" aria-hidden="true" />
       </div>
 
       {/* act 2 focus pull */}

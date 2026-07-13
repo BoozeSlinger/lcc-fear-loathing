@@ -81,6 +81,17 @@ html.lenis, html.lenis body { height: auto; }
   pointer-events: none;
 }
 
+/* scroll-scrubbed hero frame sequence (cover-fit handled in the draw) */
+.hero-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  pointer-events: none;
+}
+
 /* ---------------------------------------------------------------- atmosphere */
 .vignette {
   position: absolute;

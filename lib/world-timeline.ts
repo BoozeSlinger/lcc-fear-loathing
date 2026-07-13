@@ -89,9 +89,20 @@ type BuildOpts = {
    */
   pose?: number | null;
   onUpdate: (p: number, act: ActName) => void;
+  /** draws hero drive frame N onto #hero-canvas (owned by World) */
+  drawHero?: (frame: number) => void;
+  /** number of frames in the drive sequence */
+  driveFrames?: number;
 };
 
-export function buildWorldTimeline({ stage, isMobile, pose = null, onUpdate }: BuildOpts) {
+export function buildWorldTimeline({
+  stage,
+  isMobile,
+  pose = null,
+  onUpdate,
+  drawHero,
+  driveFrames = 0,
+}: BuildOpts) {
   const q = gsap.utils.selector(stage);
 
   /* ---------------------------------------------------------- initial poses
@@ -99,11 +110,8 @@ export function buildWorldTimeline({ stage, isMobile, pose = null, onUpdate }: B
      state here, so a fresh load (or a hard scroll jump) always renders
      correctly without fromTo flashes. */
 
-  // hero planes: base scale so parallax offsets never expose canvas edges
-  gsap.set(q("#hero-sky, #hero-mountains, #hero-mid, #hero-car, #hero-fg"), {
-    scale: 1.06,
-    filter: "blur(0px)",
-  });
+  // hero drive: first frame (World draws it on canvas resize/preload too)
+  drawHero?.(0);
   gsap.set(q("#dim"), { opacity: 0 });
   gsap.set(q("#blackout"), { opacity: 0 });
   gsap.set(q("#titlecard"), { autoAlpha: 0 });
@@ -197,25 +205,35 @@ export function buildWorldTimeline({ stage, isMobile, pose = null, onUpdate }: B
       : { defaults: { ease: "none" }, paused: true }
   );
 
-  /* ---- ACT 1: DRIVE (0-22). Nearer plane = bigger move = speed. */
-  tl.to(q("#hero-sky"), { yPercent: 3, scale: 1.1, duration: 22 }, 0)
-    .to(q("#hero-mountains"), { yPercent: 7, scale: 1.14, duration: 22 }, 0)
-    .to(q("#hero-mid"), { yPercent: 16, scale: 1.28, duration: 22 }, 0)
-    .to(q("#hero-car"), { yPercent: 4, scale: 1.1, duration: 22 }, 0)
-    .to(q("#hero-fg"), { yPercent: 34, scale: isMobile ? 1.34 : 1.55, duration: 22 }, 0)
-    .to(q("#headline"), { yPercent: -46, autoAlpha: 0, duration: 7 }, 1)
-    .to(q("#cue"), { autoAlpha: 0, duration: 3 }, 1)
-    // world keeps drifting (slower) while the sign plays so it never freezes
-    .to(q("#hero-sky"), { yPercent: 5, scale: 1.12, duration: 18 }, 22)
-    .to(q("#hero-mountains"), { yPercent: 10, scale: 1.17, duration: 18 }, 22)
-    .to(q("#hero-mid"), { yPercent: 20, scale: 1.32, duration: 18 }, 22);
+  /* ---- ACT 1: DRIVE (0-22). Scroll-scrubbed canvas frame sequence.
+         Frame index is tweened here (no component-owned ScrollTrigger — the
+         one-timeline rule) and drawn by World via drawHero. Scrubbing back
+         rewinds the drive. Frames have no seek/decode jank and no duration
+         coupling — index maps straight to progress. */
+  if (drawHero && driveFrames > 1) {
+    const fIdx = { f: 0 };
+    const last = driveFrames - 1;
+    // Drive: scrub through ~85% of the frames during the main drive
+    tl.to(fIdx, {
+      f: Math.round(last * 0.85),
+      duration: 22,
+      ease: "power1.in",
+      onUpdate() { drawHero(Math.round(fIdx.f)); },
+    }, 0)
+    // Continue the last frames while the sign plays (so it never freezes)
+    .to(fIdx, {
+      f: last,
+      duration: 18,
+      ease: "none",
+      onUpdate() { drawHero(Math.round(fIdx.f)); },
+    }, 22);
+  }
+  // headline / cue out
+  tl.to(q("#headline"), { yPercent: -46, autoAlpha: 0, duration: 7 }, 1)
+    .to(q("#cue"), { autoAlpha: 0, duration: 3 }, 1);
 
-  /* ---- ACT 2: SETTLE (15-24). Dim + graduated depth-of-field pull. */
-  tl.to(q("#dim"), { opacity: 1, duration: 9, ease: "power1.in" }, 15)
-    .to(q("#hero-mountains"), { filter: "blur(1.5px)", duration: 9 }, 16)
-    .to(q("#hero-mid"), { filter: "blur(3.5px)", duration: 8.5 }, 16)
-    .to(q("#hero-fg"), { filter: "blur(6px)", duration: 8 }, 16)
-    .to(q("#hero-car"), { filter: "blur(2px)", autoAlpha: 0.35, duration: 8 }, 17);
+  /* ---- ACT 2: SETTLE (15-24). Dim overlay fades in over the video. */
+  tl.to(q("#dim"), { opacity: 1, duration: 9, ease: "power1.in" }, 15);
 
   /* ---- ACT 3: SIGN (22.5-34.5). Title card in, then lifts past camera. */
   tl.to(q("#titlecard"), { autoAlpha: 1, duration: 4, ease: "power2.out" }, 22.5)
