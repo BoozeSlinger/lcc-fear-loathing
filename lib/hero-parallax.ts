@@ -10,27 +10,40 @@ import * as THREE from "three";
  * on-demand equivalent for the same visual result.
  */
 
+/* ------------------------------------------------------------- TUNING ---
+   Edit these to change the feel — reload with ?pose=0.5 to see mid-drive,
+   or scrub the actual page, no rebuild needed beyond a fast refresh.
+
+   panMultiplier: vertical drift relative to raw scroll speed. 1.0 = moves
+   exactly as fast as the user scrolls; 0 = pinned in place.
+   scaleTo: plane scale at progress 1 (drive fully played out). 1.0 = no zoom. */
+
+/** px a layer at panMultiplier 1.0 drifts upward over the full drive act */
+const BASE_PAN_PX = 420;
+
+/** extra plane oversize beyond cover-fit + pan/zoom, guards against any
+    transparent edge peeking in at extreme aspect ratios */
+const OVERSCAN_BUFFER = 0.06;
+
 type LayerDef = {
   file: string;
-  /** upward pan at full progress, as a fraction of viewport height */
-  panYFrac: number;
-  /** extra scale at full progress, e.g. 0.4 = grows to 140% */
-  zoom: number;
+  panMultiplier: number;
+  scaleTo: number;
 };
 
 // nearest (layer1) first — order also fixes z-depth and paint order
 const LAYERS: LayerDef[] = [
-  { file: "layer1.webp", panYFrac: 0.16, zoom: 0.4 }, // car + people
-  { file: "layer2.webp", panYFrac: 0.1, zoom: 0.22 }, // cacti + road sign
-  { file: "layer3.webp", panYFrac: 0.055, zoom: 0.1 }, // road surface
-  { file: "layer4.webp", panYFrac: 0.02, zoom: 0.02 }, // scrub + skyline
-  { file: "layer5.webp", panYFrac: 0.006, zoom: 0 }, // sky + mountains
+  { file: "layer1.webp", panMultiplier: 1.1, scaleTo: 1.15 }, // car + people — fastest, most dramatic (range 1.0-1.2 / 1.15)
+  { file: "layer2.webp", panMultiplier: 0.75, scaleTo: 1.08 }, // cacti + road sign (range 0.7-0.8)
+  { file: "layer3.webp", panMultiplier: 0.55, scaleTo: 1.03 }, // highway surface (range 0.5-0.6)
+  { file: "layer4.webp", panMultiplier: 0.3, scaleTo: 1.02 }, // skyline + desert scrub (range 0.25-0.35)
+  { file: "layer5.webp", panMultiplier: 0.12, scaleTo: 1.0 }, // sky + mountains — static (range 0.1-0.15)
 ];
 
 type Layer = {
   mesh: THREE.Mesh;
   material: THREE.MeshBasicMaterial;
-  panYFrac: number;
+  panMultiplier: number;
   zoom: number;
   aspect: number;
   baseW: number;
@@ -87,8 +100,8 @@ export function createHeroParallax(
     return {
       mesh,
       material,
-      panYFrac: def.panYFrac,
-      zoom: def.zoom,
+      panMultiplier: def.panMultiplier,
+      zoom: def.scaleTo - 1,
       aspect: 1,
       baseW: 0,
       baseH: 0,
@@ -110,7 +123,8 @@ export function createHeroParallax(
       coverW = width;
       coverH = width / layer.aspect;
     }
-    const overscan = 1 + layer.panYFrac + layer.zoom + 0.06;
+    const maxPanPx = layer.panMultiplier * BASE_PAN_PX;
+    const overscan = 1 + maxPanPx / coverH + layer.zoom + OVERSCAN_BUFFER;
     layer.baseW = coverW * overscan;
     layer.baseH = coverH * overscan;
   };
@@ -126,7 +140,7 @@ export function createHeroParallax(
       if (!layer.baseW) continue;
       const scaleMul = 1 + layer.zoom * progress;
       layer.mesh.scale.set(layer.baseW * scaleMul, layer.baseH * scaleMul, 1);
-      layer.mesh.position.y = layer.panYFrac * height * progress;
+      layer.mesh.position.y = layer.panMultiplier * BASE_PAN_PX * progress;
     }
     render();
   };
